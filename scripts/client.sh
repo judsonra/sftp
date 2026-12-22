@@ -33,6 +33,7 @@ case "$action" in
         ;;
     *) echo "Uso: client.sh add NOME CHAVE.pub | remove NOME" >&2; exit 2 ;;
 esac
-if [[ -n $(docker compose ps -q sftp) ]]; then
-    docker compose up -d --force-recreate --wait sftp
+running=$(docker compose ps -q sftp)
+if [[ -n $running ]]; then
+    docker compose up -d --force-recreate --wait --wait-timeout 60 sftp
 fi

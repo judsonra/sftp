@@ -1,58 +1,72 @@
-# SFTP com OpenSSH
+# SFTP com Docker Compose
 
-Este fork de [atmoz/sftp](https://github.com/atmoz/sftp) usa o OpenSSH para transferir arquivos. Cada conta fica restrita ao próprio diretório por `chroot`. A raiz desse diretório pertence ao administrador. Use uma subpasta com permissão de escrita para receber arquivos.
+O serviço usa OpenSSH em Debian Trixie. Por padrão, escuta em `127.0.0.1:2222` e aceita chaves públicas. Cada cliente acessa apenas sua própria raiz, com escrita em `entrada/` e leitura em `saida/`. A imagem mantém o modo legado de [atmoz/sftp](docs/upstream.md). As instruções abaixo usam o modo gerenciado pelo Compose.
 
-**Estado atual** — A base [46a8b3d](https://github.com/judsonra/sftp/tree/46a8b3d) contém Dockerfiles para Debian e Alpine. O serviço gerenciado por Docker Compose está [em planejamento](https://github.com/judsonra/sftp/issues/2). Os cenários abaixo descrevem o comportamento esperado. As branches de implementação partem dessa base.
+## Primeira execução
 
-## Teste local com chave pública
-
-Em Linux, execute os comandos na raiz do repositório com Docker e o cliente OpenSSH instalados. O exemplo usa uma chave temporária, publica a porta apenas em localhost e descarta os arquivos enviados ao encerrar o container. A chave privada fica fora do diretório de build.
+Em Linux, use Docker Engine com Compose v2 ou superior, Bash, flock e o cliente OpenSSH. Execute na raiz do repositório. Substitua o caminho da chave pela **chave pública** recebida do cliente. A chave privada permanece com ele.
 
 ```bash
-docker build -t sftp-local:teste .
-teste=$(mktemp -d)
-ssh-keygen -q -t ed25519 -N '' -f "$teste/id_ed25519"
-
-docker run --rm -d --name sftp-teste \
-  -p 127.0.0.1:2222:22 \
-  -v "$teste/id_ed25519.pub:/home/cliente/.ssh/keys/cliente.pub:ro" \
-  sftp-local:teste cliente::10001:10001:entrada
+scripts/setup.sh
+scripts/client.sh add cliente01 /caminho/cliente01.pub
+docker compose up -d --build --wait
+docker compose ps
+ssh-keygen -lf state/host/ssh_host_ed25519_key.pub
 ```
 
-Aguarde o SSH iniciar. Confira a impressão digital exibida pelo servidor antes de aceitar a conexão.
+Compare a impressão digital com a apresentada na conexão. Para testar com uma chave que você controla, execute no host do serviço:
 
 ```bash
-docker exec sftp-teste ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
-sftp -P 2222 -i "$teste/id_ed25519" -o IdentitiesOnly=yes \
-  -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$teste/known_hosts" cliente@127.0.0.1
+sftp -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -P 2222 cliente01@127.0.0.1
 ```
 
-Na sessão SFTP, envie um arquivo e confira a listagem.
+Na sessão, use `put README.md entrada/README.md` e `ls entrada`. O operador pode disponibilizar arquivos em `state/data/cliente01/saida/` como root, com leitura para o grupo do diretório e sem escrita para o cliente.
 
-```text
-put README.md entrada/README.md
-ls entrada
-bye
-```
+## Configuração e operação
 
-Encerre o teste e apague apenas os arquivos temporários que ele criou.
+- Copie `.env.example` para `.env` se precisar mudar endereço, porta ou limites. Para acesso remoto selecione a interface pretendida e restrinja a origem no firewall. A rotação mantém até cinco arquivos de 10 MB.
+- Para mudar o armazenamento, exporte `SFTP_STATE` no shell **antes de todos os comandos**, inclusive os scripts. Use um diretório exclusivo, por exemplo `export SFTP_STATE=/aplicacao/sftp/state`. Os scripts não carregam `.env`. O diretório padrão é `./state`.
+- `scripts/setup.sh` preserva chaves existentes. Sem contas cadastradas o servidor recusa todos os acessos. Use nomes de cliente que não coincidam com contas do sistema.
+- `scripts/client.sh remove cliente01` revoga o acesso e reserva o nome e o UID, preservando os dados. Alterações de cadastro com o serviço em execução recriam o container e interrompem sessões. Confirme a saúde depois de cada alteração.
+- Use `docker compose logs --tail 100 sftp` para diagnóstico. O healthcheck faz uma negociação SSH. Execute `docker compose down` para parar o serviço sem remover os diretórios montados.
+
+## Exceções de senha e Vault
+
+Para habilitar senha em uma conta já cadastrada, salve um hash SHA-512 crypt ou yescrypt em `state/clients/cliente01/password.hash` com modo 0600. Por exemplo, `(umask 077 && openssl passwd -6 > state/clients/cliente01/password.hash)` solicita a senha interativamente. Remova o arquivo para voltar ao acesso exclusivo por chave.
+
+Para Vault KV v2, configure `VAULT_ADDR` com HTTPS e certificado confiável, forneça um token de leitura restrita em `state/vault/token` com modo 0600 e crie o marcador vazio `state/clients/cliente01/vault`. O serviço lê o campo `password_hash` em `secret/data/sftp/cliente01` na inicialização. A falta de permissão ou de token impede a partida de todo o serviço, mesmo se houver hash local. Depois das mudanças execute `docker compose up -d --force-recreate --wait --wait-timeout 60`.
+
+## Backup e restauração
+
+Com GnuPG instalado, uma chave de destinatário confiável e a imagem construída, pare o serviço antes de copiar o estado. Use um arquivo novo e guarde a chave de descriptografia separadamente.
 
 ```bash
-docker stop sftp-teste
-rm -f -- "${teste:?}/id_ed25519" "$teste/id_ed25519.pub" "$teste/known_hosts"
-rmdir -- "$teste"
+docker compose stop
+scripts/backup.sh save /backup/sftp.tar.gpg ID_DA_CHAVE_GPG
+docker compose start
 ```
 
-## Antes de usar em produção
+Para restaurar em **outro ambiente**, construa a imagem e escolha um diretório inexistente. Use apenas backups de procedência conhecida.
 
-- Use chaves públicas de clientes. A versão atual pode gravar a linha de cadastro completa nos logs, inclusive senhas e hashes. Acompanhe a [correção #1](https://github.com/judsonra/sftp/issues/1).
-- Mantenha dados, configurações privadas e chaves do servidor fora do repositório e do contexto de build. Preserve as chaves de host ao recriar o container.
-- Ajuste UID, GID e permissões das pastas montadas. O script atual não altera o proprietário de uma subpasta que já existe.
-- Consulte a [documentação original em inglês](docs/upstream.md) para detalhes da imagem de origem. Os exemplos com senhas e os fluxos de publicação pertencem ao projeto original.
+```bash
+export SFTP_STATE=/aplicacao/sftp/restaurado
+docker compose build
+scripts/backup.sh restore /backup/sftp.tar.gpg
+scripts/setup.sh
+docker compose up -d --wait
+```
+
+O backup inclui contas, hashes locais, revogações, chaves do servidor e dados. Reponha separadamente `.env`, o token do Vault e eventuais configurações externas antes de iniciar.
+
+## Monitoramento e validação
+
+Execute `scripts/metrics.sh` a cada minuto no host com acesso ao Docker. Grave a saída em um arquivo temporário e renomeie-o para `sftp.prom` no diretório do coletor textfile do Node Exporter. Carregue [as regras](monitoring/sftp.rules.yml) no Prometheus e configure o destinatário no Alertmanager. O limite inicial é 85% de ocupação.
+
+Execute `tests/compose.sh` com OpenSSL, sshpass e GnuPG instalados. O teste cria um projeto isolado em porta aleatória com chaves e dados descartáveis. A CI roda em PRs. A publicação manual exige a branch master e o destino explícito `ghcr.io/judsonra/sftp`.
 
 ## Critérios de aceite em Gherkin
 
-Cada arquivo em [docs/features](docs/features) descreve uma melhoria em português. O passo **Dado** prepara o contexto, **Quando** apresenta a ação e **Então** define o resultado observável. As tags permitem filtrar por issue, área, prioridade e tipo. Os cenários ainda precisam de implementações dos passos para rodar como testes automatizados.
+Cada arquivo em [docs/features](docs/features) descreve uma melhoria em português. O passo **Dado** prepara o contexto, **Quando** apresenta a ação e **Então** define o resultado observável. As tags permitem filtrar por issue, área, prioridade e tipo. O script de integração exercita os principais fluxos diretamente. Os arquivos Gherkin são especificações sem vínculo automático com o script.
 
 | Issue | Tipo | Prioridade | Branch | Gherkin |
 | --- | --- | --- | --- | --- |
