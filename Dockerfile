@@ -18,3 +18,6 @@ COPY files/entrypoint /
 EXPOSE 22
 
 ENTRYPOINT ["/entrypoint"]
+
+COPY files/managed.conf /etc/ssh/
+COPY files/managed-sftp /usr/local/bin/

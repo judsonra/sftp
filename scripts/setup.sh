@@ -15,3 +15,4 @@ for alg in ed25519 rsa; do
     ssh-keygen -y -P '' -f "$key" >/dev/null
 done
 mkdir -p "$root/data"
+mkdir -p "$root/clients"
