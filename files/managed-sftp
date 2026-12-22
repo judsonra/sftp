@@ -5,6 +5,9 @@ install -d -m 755 /run/sshd /etc/sftp-keys
 conf=/run/sshd-managed.conf
 cp /etc/ssh/managed.conf "$conf"
 shopt -s nullglob
+# O OpenSSH exige que todos os ancestrais da jaula pertençam a root.
+chown 0:0 /srv/clients
+chmod 755 /srv/clients
 allowed=()
 for account in /run/clients/*; do
     name=${account##*/}
@@ -19,6 +22,13 @@ for account in /run/clients/*; do
     usermod -p '*' "$name"
     ssh-keygen -lf "$account/key.pub" >/dev/null
     install -m 644 "$account/key.pub" "/etc/sftp-keys/$name"
+    home=/srv/clients/$name
+    for path in "$home" "$home/entrada" "$home/saida"; do
+        [[ ! -L $path ]] || exit 1
+    done
+    install -d -o root -g root -m 755 "$home"
+    install -d -o "$uid" -g "$name" -m 750 "$home/entrada"
+    install -d -o root -g "$name" -m 750 "$home/saida"
     allowed+=("$name")
 done
 if (( ${#allowed[@]} )); then
