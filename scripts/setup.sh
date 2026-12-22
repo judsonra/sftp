@@ -14,3 +14,4 @@ for alg in ed25519 rsa; do
     chmod 600 "$key"
     ssh-keygen -y -P '' -f "$key" >/dev/null
 done
+mkdir -p "$root/data"
