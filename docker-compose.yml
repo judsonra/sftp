@@ -1,0 +1,6 @@
+services:
+  sftp:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${SFTP_BIND_IP:-127.0.0.1}:${SFTP_PORT:-2222}:22"
