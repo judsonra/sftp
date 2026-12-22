@@ -34,3 +34,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 5s
+    cpus: "${SFTP_CPUS:-1.0}"
+    mem_limit: "${SFTP_MEMORY:-512m}"
+    pids_limit: ${SFTP_PIDS:-200}
