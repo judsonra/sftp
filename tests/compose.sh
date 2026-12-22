@@ -13,6 +13,9 @@ cleanup() {
 docker compose build
 image=$(docker compose config --images)
 trap cleanup EXIT
+if docker run --rm --entrypoint create-sftp-user "$image" 'invalid:secret-canary:baduid' >"$tmp/log" 2>&1; then exit 1; fi
+grep -q 'Invalid UID' "$tmp/log"
+if grep -q secret-canary "$tmp/log"; then exit 1; fi
 docker run --rm --entrypoint cat "$image" /etc/os-release
 scripts/setup.sh
 fp=$(ssh-keygen -lf "$SFTP_STATE/host/ssh_host_ed25519_key.pub")
@@ -32,6 +35,10 @@ transfer() { sftp "${opts[@]}" -b - -P "$(port)" -i "$tmp/$1" "$2@127.0.0.1"; }
 reject() {
     if "$@" >"$tmp/error" 2>&1; then echo "Operação deveria falhar" >&2; exit 1; fi
 }
+scripts/metrics.sh > "$tmp/metrics"
+grep -qx 'sftp_healthy 1' "$tmp/metrics"
+grep -q '^sftp_disk_used_percent ' "$tmp/metrics"
+docker inspect -f '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}} {{.HostConfig.LogConfig.Config}}' "$(docker compose ps -q sftp)"
 transfer ana ana <<< 'put README.md entrada/check'
 transfer bia bia <<< 'ls entrada'
 reject transfer bia ana <<< 'ls'
@@ -64,3 +71,8 @@ docker compose up -d --force-recreate --wait --wait-timeout 40
 transfer bia bia <<< 'ls entrada'
 docker compose exec -T sftp cat /srv/clients/ana/entrada/check | cmp README.md -
 echo "OK: restauração e identidade SSH"
+docker compose stop sftp
+touch "$SFTP_STATE/clients/bia/vault"
+reject docker compose run --rm --no-deps -T sftp
+grep -q 'Vault indisponível' "$tmp/error"
+echo 'OK: Vault obrigatório sem fallback local'

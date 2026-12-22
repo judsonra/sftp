@@ -3,7 +3,9 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 root=${SFTP_STATE:-./state}
-[[ -n $root && $root != / ]] || exit 1
+case "$(realpath -m "$root")" in
+    /|"$HOME"|"$PWD") echo "Escolha um diretório dedicado" >&2; exit 1 ;;
+esac
 mkdir -p "$root"
 exec 9>"$root/.lock"
 flock -x 9

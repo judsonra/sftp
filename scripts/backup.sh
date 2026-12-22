@@ -3,7 +3,8 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 root=${SFTP_STATE:-./state}
-[[ -z $(docker compose ps -q sftp) ]] || { echo 'Pare o serviço antes da operação' >&2; exit 1; }
+running=$(docker compose ps -q sftp)
+[[ -z $running ]] || { echo 'Pare o serviço antes da operação' >&2; exit 1; }
 image=$(docker compose images -q sftp | head -1)
 image=${image:-$(docker compose config --images)}
 case "${1:-}" in
