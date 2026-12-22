@@ -16,3 +16,10 @@ services:
         target: /srv/clients
         bind:
           create_host_path: false
+      - type: bind
+        source: ${SFTP_STATE:-./state}/clients
+        target: /run/clients
+        read_only: true
+        bind:
+          create_host_path: false
+    entrypoint: ["/usr/local/bin/managed-sftp"]

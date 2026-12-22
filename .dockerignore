@@ -6,3 +6,5 @@ files/*
 !files/sshd_config
 !files/create-sftp-user
 !files/entrypoint
+!files/managed.conf
+!files/managed-sftp

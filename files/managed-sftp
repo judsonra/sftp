@@ -1,0 +1,30 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+install -d -m 755 /run/sshd /etc/sftp-keys
+conf=/run/sshd-managed.conf
+cp /etc/ssh/managed.conf "$conf"
+shopt -s nullglob
+allowed=()
+for account in /run/clients/*; do
+    name=${account##*/}
+    [[ $name =~ ^[a-z][a-z0-9_-]{0,30}$ ]] || exit 1
+    uid=$(cat "$account/uid")
+    [[ $uid =~ ^[1-5][0-9]{4}$ ]] || exit 1
+    if id "$name" >/dev/null 2>&1; then
+        [[ $(id -u "$name") == "$uid" ]] || exit 1
+    else
+        useradd -M -U -u "$uid" -d "/srv/clients/$name" -s /usr/sbin/nologin "$name"
+    fi
+    usermod -p '*' "$name"
+    ssh-keygen -lf "$account/key.pub" >/dev/null
+    install -m 644 "$account/key.pub" "/etc/sftp-keys/$name"
+    allowed+=("$name")
+done
+if (( ${#allowed[@]} )); then
+    echo "AllowUsers ${allowed[*]}" >> "$conf"
+else
+    echo 'DenyUsers *' >> "$conf"
+fi
+/usr/sbin/sshd -t -f "$conf"
+exec /usr/sbin/sshd -D -e -f "$conf"
