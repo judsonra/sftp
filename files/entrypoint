@@ -2,7 +2,7 @@
 set -Eeo pipefail
 
 # shellcheck disable=2154
-trap 's=$?; echo "$0: Error on line "$LINENO": $BASH_COMMAND"; exit $s' ERR
+trap 's=$?; echo "$0: error on line $LINENO" >&2; exit $s' ERR
 
 reArgsMaybe="^[^:[:space:]]+:.*$" # Smallest indication of attempt to use argument
 reArgSkip='^([[:blank:]]*#.*|[[:blank:]]*)$' # comment or empty line
@@ -31,7 +31,7 @@ fi
 
 # Create users only on first run
 if [ ! -f "$userConfFinalPath" ]; then
-    mkdir -p "$(dirname $userConfFinalPath)"
+    install -d -m 700 "$(dirname "$userConfFinalPath")"
 
     if [ -f "$userConfPath" ]; then
         # Append mounted config to final config
@@ -57,7 +57,7 @@ if [ ! -f "$userConfFinalPath" ]; then
     if [ -f "$userConfFinalPath" ] && [ "$(wc -l < "$userConfFinalPath")" -gt 0 ]; then
         # Import users from final conf file
         while IFS= read -r user || [[ -n "$user" ]]; do
-            create-sftp-user "$user"
+            create-sftp-user <<< "$user"
         done < "$userConfFinalPath"
     elif $startSshd; then
         log "FATAL: No users provided!"
@@ -94,6 +94,6 @@ if $startSshd; then
     log "Executing sshd"
     exec /usr/sbin/sshd -D -e
 else
-    log "Executing $*"
+    log "Executing custom command"
     exec "$@"
 fi
