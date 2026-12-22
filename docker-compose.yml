@@ -4,3 +4,10 @@ services:
     restart: unless-stopped
     ports:
       - "${SFTP_BIND_IP:-127.0.0.1}:${SFTP_PORT:-2222}:22"
+    volumes:
+      - type: bind
+        source: ${SFTP_STATE:-./state}/host
+        target: /run/host
+        read_only: true
+        bind:
+          create_host_path: false
