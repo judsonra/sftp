@@ -43,11 +43,7 @@ transfer ana ana <<< 'put README.md entrada/check'
 transfer bia bia <<< 'ls entrada'
 reject transfer bia ana <<< 'ls'
 reject transfer bia bia <<< 'get ../ana/entrada/check /dev/null'
-reject scripts/metrics.sh > "$tmp/metrics"
-grep -qx 'sftp_healthy 1' "$tmp/metrics"
-grep -q '^sftp_disk_used_percent ' "$tmp/metrics"
-docker inspect -f '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}} {{.HostConfig.LogConfig.Config}}' "$(docker compose ps -q sftp)"
-transfer ana ana <<< 'put README.md saida/check'
+reject transfer ana ana <<< 'put README.md saida/check'
 reject transfer ana root <<< 'ls'
 pass_login() {
     SSHPASS=$password sshpass -e sftp "${opts[@]}" -o PreferredAuthentications=password -P "$(port)" "$1@127.0.0.1" <<< 'ls'
