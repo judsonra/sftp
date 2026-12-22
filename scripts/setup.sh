@@ -3,6 +3,10 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 root=${SFTP_STATE:-./state}
+[[ -n $root && $root != / ]] || exit 1
+mkdir -p "$root"
+exec 9>"$root/.lock"
+flock -x 9
 mkdir -p "$root/host"
 chmod 700 "$root" "$root/host"
 for alg in ed25519 rsa; do
@@ -16,3 +20,4 @@ for alg in ed25519 rsa; do
 done
 mkdir -p "$root/data"
 mkdir -p "$root/clients"
+mkdir -p "$root/revoked"
