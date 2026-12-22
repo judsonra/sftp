@@ -1,0 +1,17 @@
+groups:
+  - name: sftp
+    rules:
+      - alert: SftpIndisponivel
+        expr: sftp_healthy == 0 or (time() - sftp_last_check_seconds > 180) or absent(sftp_healthy)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SFTP indisponível ou sem coleta em {{ $labels.instance }}"
+      - alert: SftpDiscoCheio
+        expr: sftp_disk_used_percent >= 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Volume SFTP com uso de {{ $value }}% em {{ $labels.instance }}"
