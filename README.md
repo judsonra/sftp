@@ -1,180 +1,79 @@
-# SFTP
+# SFTP com OpenSSH
 
-![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/atmoz/sftp/build.yml?logo=github) ![GitHub stars](https://img.shields.io/github/stars/atmoz/sftp?logo=github) ![Docker Stars](https://img.shields.io/docker/stars/atmoz/sftp?label=stars&logo=docker) ![Docker Pulls](https://img.shields.io/docker/pulls/atmoz/sftp?label=pulls&logo=docker)
+Este fork de [atmoz/sftp](https://github.com/atmoz/sftp) usa o OpenSSH para transferir arquivos. Cada conta fica restrita ao próprio diretório por `chroot`. A raiz desse diretório pertence ao administrador. Use uma subpasta com permissão de escrita para receber arquivos.
 
-![OpenSSH logo](https://raw.githubusercontent.com/atmoz/sftp/master/openssh.png "Powered by OpenSSH")
+**Estado atual** — A base [46a8b3d](https://github.com/judsonra/sftp/tree/46a8b3d) contém Dockerfiles para Debian e Alpine. O serviço gerenciado por Docker Compose está [em planejamento](https://github.com/judsonra/sftp/issues/2). Os cenários abaixo descrevem o comportamento esperado. As branches de implementação partem dessa base.
 
-# Supported tags and respective `Dockerfile` links
+## Teste local com chave pública
 
-- [`debian`, `latest` (*Dockerfile*)](https://github.com/atmoz/sftp/blob/master/Dockerfile) ![Docker Image Size (debian)](https://img.shields.io/docker/image-size/atmoz/sftp/debian?label=debian&logo=debian&style=plastic)
-- [`alpine` (*Dockerfile*)](https://github.com/atmoz/sftp/blob/master/Dockerfile-alpine) ![Docker Image Size (alpine)](https://img.shields.io/docker/image-size/atmoz/sftp/alpine?label=alpine&logo=Alpine%20Linux&style=plastic)
+Em Linux, execute os comandos na raiz do repositório com Docker e o cliente OpenSSH instalados. O exemplo usa uma chave temporária, publica a porta apenas em localhost e descarta os arquivos enviados ao encerrar o container. A chave privada fica fora do diretório de build.
 
-# Securely share your files
+```bash
+docker build -t sftp-local:teste .
+teste=$(mktemp -d)
+ssh-keygen -q -t ed25519 -N '' -f "$teste/id_ed25519"
 
-Easy to use SFTP ([SSH File Transfer Protocol](https://en.wikipedia.org/wiki/SSH_File_Transfer_Protocol)) server with [OpenSSH](https://en.wikipedia.org/wiki/OpenSSH).
-
-# Usage
-
-- Define users in (1) command arguments, (2) `SFTP_USERS` environment variable
-  or (3) in file mounted as `/etc/sftp/users.conf` (syntax:
-  `user:pass[:e][:uid[:gid[:dir1[,dir2]...]]] ...`, see below for examples)
-  - Set UID/GID manually for your users if you want them to make changes to
-    your mounted volumes with permissions matching your host filesystem.
-  - Directory names at the end will be created under user's home directory with
-    write permission, if they aren't already present.
-- Mount volumes
-  - The users are chrooted to their home directory, so you can mount the
-    volumes in separate directories inside the user's home directory
-    (/home/user/**mounted-directory**) or just mount the whole **/home** directory.
-    Just remember that the users can't create new files directly under their
-    own home directory, so make sure there are at least one subdirectory if you
-    want them to upload files.
-  - For consistent server fingerprint, mount your own host keys (i.e. `/etc/ssh/ssh_host_*`)
-
-# Examples
-
-## Simplest docker run example
-
-```
-docker run -p 22:22 -d atmoz/sftp foo:pass:::upload
+docker run --rm -d --name sftp-teste \
+  -p 127.0.0.1:2222:22 \
+  -v "$teste/id_ed25519.pub:/home/cliente/.ssh/keys/cliente.pub:ro" \
+  sftp-local:teste cliente::10001:10001:entrada
 ```
 
-User "foo" with password "pass" can login with sftp and upload files to a folder called "upload". No mounted directories or custom UID/GID. Later you can inspect the files and use `--volumes-from` to mount them somewhere else (or see next example).
+Aguarde o SSH iniciar. Confira a impressão digital exibida pelo servidor antes de aceitar a conexão.
 
-## Sharing a directory from your computer
-
-Let's mount a directory and set UID:
-
-```
-docker run \
-    -v <host-dir>/upload:/home/foo/upload \
-    -p 2222:22 -d atmoz/sftp \
-    foo:pass:1001
+```bash
+docker exec sftp-teste ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+sftp -P 2222 -i "$teste/id_ed25519" -o IdentitiesOnly=yes \
+  -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$teste/known_hosts" cliente@127.0.0.1
 ```
 
-### Using Docker Compose:
+Na sessão SFTP, envie um arquivo e confira a listagem.
 
-```
-sftp:
-    image: atmoz/sftp
-    volumes:
-        - <host-dir>/upload:/home/foo/upload
-    ports:
-        - "2222:22"
-    command: foo:pass:1001
+```text
+put README.md entrada/README.md
+ls entrada
+bye
 ```
 
-### Logging in
+Encerre o teste e apague apenas os arquivos temporários que ele criou.
 
-The OpenSSH server runs by default on port 22, and in this example, we are forwarding the container's port 22 to the host's port 2222. To log in with the OpenSSH client, run: `sftp -P 2222 foo@<host-ip>`
-
-## Store users in config
-
-```
-docker run \
-    -v <host-dir>/users.conf:/etc/sftp/users.conf:ro \
-    -v mySftpVolume:/home \
-    -p 2222:22 -d atmoz/sftp
+```bash
+docker stop sftp-teste
+rm -f -- "${teste:?}/id_ed25519" "$teste/id_ed25519.pub" "$teste/known_hosts"
+rmdir -- "$teste"
 ```
 
-<host-dir>/users.conf:
+## Antes de usar em produção
 
-```
-foo:123:1001:100
-bar:abc:1002:100
-baz:xyz:1003:100
-```
+- Use chaves públicas de clientes. A versão atual pode gravar a linha de cadastro completa nos logs, inclusive senhas e hashes. Acompanhe a [correção #1](https://github.com/judsonra/sftp/issues/1).
+- Mantenha dados, configurações privadas e chaves do servidor fora do repositório e do contexto de build. Preserve as chaves de host ao recriar o container.
+- Ajuste UID, GID e permissões das pastas montadas. O script atual não altera o proprietário de uma subpasta que já existe.
+- Consulte a [documentação original em inglês](docs/upstream.md) para detalhes da imagem de origem. Os exemplos com senhas e os fluxos de publicação pertencem ao projeto original.
 
-## Encrypted password
+## Critérios de aceite em Gherkin
 
-Add `:e` behind password to mark it as encrypted. Use single quotes if using terminal.
+Cada arquivo em [docs/features](docs/features) descreve uma melhoria em português. O passo **Dado** prepara o contexto, **Quando** apresenta a ação e **Então** define o resultado observável. As tags permitem filtrar por issue, área, prioridade e tipo. Os cenários ainda precisam de implementações dos passos para rodar como testes automatizados.
 
-```
-docker run \
-    -v <host-dir>/share:/home/foo/share \
-    -p 2222:22 -d atmoz/sftp \
-    'foo:$1$0G2g0GSt$ewU0t6GXG15.0hWoOX8X9.:e:1001'
-```
-
-Tip: you can use this Python code to generate encrypted passwords:  
-`docker run --rm python:alpine python -c "import crypt; print(crypt.crypt('YOUR_PASSWORD'))"`
-
-## Logging in with SSH keys
-
-Mount public keys in the user's `.ssh/keys/` directory. All keys are automatically appended to `.ssh/authorized_keys` (you can't mount this file directly, because OpenSSH requires limited file permissions). In this example, we do not provide any password, so the user `foo` can only login with his SSH key.
-
-```
-docker run \
-    -v <host-dir>/id_rsa.pub:/home/foo/.ssh/keys/id_rsa.pub:ro \
-    -v <host-dir>/id_other.pub:/home/foo/.ssh/keys/id_other.pub:ro \
-    -v <host-dir>/share:/home/foo/share \
-    -p 2222:22 -d atmoz/sftp \
-    foo::1001
-```
-
-## Providing your own SSH host key (recommended)
-
-This container will generate new SSH host keys at first run. To avoid that your users get a MITM warning when you recreate your container (and the host keys changes), you can mount your own host keys.
-
-```
-docker run \
-    -v <host-dir>/ssh_host_ed25519_key:/etc/ssh/ssh_host_ed25519_key \
-    -v <host-dir>/ssh_host_rsa_key:/etc/ssh/ssh_host_rsa_key \
-    -v <host-dir>/share:/home/foo/share \
-    -p 2222:22 -d atmoz/sftp \
-    foo::1001
-```
-
-Tip: you can generate your keys with these commands:
-
-```
-ssh-keygen -t ed25519 -f ssh_host_ed25519_key < /dev/null
-ssh-keygen -t rsa -b 4096 -f ssh_host_rsa_key < /dev/null
-```
-
-## Execute custom scripts or applications
-
-Put your programs in `/etc/sftp.d/` and it will automatically run when the container starts.
-See next section for an example.
-
-## Bindmount dirs from another location
-
-If you are using `--volumes-from` or just want to make a custom directory available in user's home directory, you can add a script to `/etc/sftp.d/` that bindmounts after container starts.
-
-```
-#!/bin/bash
-# File mounted as: /etc/sftp.d/bindmount.sh
-# Just an example (make your own)
-
-function bindmount() {
-    if [ -d "$1" ]; then
-        mkdir -p "$2"
-    fi
-    mount --bind $3 "$1" "$2"
-}
-
-# Remember permissions, you may have to fix them:
-# chown -R :users /data/common
-
-bindmount /data/admin-tools /home/admin/tools
-bindmount /data/common /home/dave/common
-bindmount /data/common /home/peter/common
-bindmount /data/docs /home/peter/docs --read-only
-```
-
-**NOTE:** Using `mount` requires that your container runs with the `CAP_SYS_ADMIN` capability turned on. [See this answer for more information](https://github.com/atmoz/sftp/issues/60#issuecomment-332909232).
-
-# What's the difference between Debian and Alpine?
-
-The biggest differences are in size and OpenSSH version. [Alpine](https://hub.docker.com/_/alpine/) is 10 times smaller than [Debian](https://hub.docker.com/_/debian/). OpenSSH version can also differ, as it's two different teams maintaining the packages. Debian is generally considered more stable and only bugfixes and security fixes are added after each Debian release (about 2 years). Alpine has a faster release cycle (about 6 months) and therefore newer versions of OpenSSH. As I'm writing this, Debian has version 7.4 while Alpine has version 7.5. Recommended reading: [Comparing Debian vs Alpine for container & Docker apps](https://www.turnkeylinux.org/blog/alpine-vs-debian)
-
-# What version of OpenSSH do I get?
-
-It depends on which linux distro and version you choose (see available images at the top). You can see what version you get by checking the distro's packages online. I have provided direct links below for easy access.
-
-- [List of `openssh` packages on Alpine releases](https://pkgs.alpinelinux.org/packages?name=openssh&branch=&repo=main&arch=x86_64)
-- [List of `openssh-server` packages on Debian releases](https://packages.debian.org/search?keywords=openssh-server&searchon=names&exact=1&suite=all&section=main)
-
-# Daily builds
-
-Images are automatically built daily to get the newest version of OpenSSH provided by the package managers.
+| Issue | Tipo | Prioridade | Branch | Gherkin |
+| --- | --- | --- | --- | --- |
+| [#1 Remover credenciais dos logs de criação de usuários](https://github.com/judsonra/sftp/issues/1) | Bug | Alta | [`fix/ocultar-credenciais`](https://github.com/judsonra/sftp/tree/fix/ocultar-credenciais) | [Cenário](docs/features/ocultar-credenciais.feature) |
+| [#2 Subir o SFTP com Docker Compose](https://github.com/judsonra/sftp/issues/2) | Feature | Alta | [`feat/servico-compose`](https://github.com/judsonra/sftp/tree/feat/servico-compose) | [Cenário](docs/features/servico-compose.feature) |
+| [#3 Persistir a identidade SSH do servidor](https://github.com/judsonra/sftp/issues/3) | Feature | Alta | [`feat/chaves-host`](https://github.com/judsonra/sftp/tree/feat/chaves-host) | [Cenário](docs/features/chaves-host.feature) |
+| [#4 Preservar arquivos dos clientes fora do container](https://github.com/judsonra/sftp/issues/4) | Feature | Alta | [`feat/dados-persistentes`](https://github.com/judsonra/sftp/tree/feat/dados-persistentes) | [Cenário](docs/features/dados-persistentes.feature) |
+| [#5 Excluir segredos e dados locais do Git e do contexto Docker](https://github.com/judsonra/sftp/issues/5) | Bug | Alta | [`fix/excluir-segredos`](https://github.com/judsonra/sftp/tree/fix/excluir-segredos) | [Cenário](docs/features/excluir-segredos.feature) |
+| [#6 Manter a imagem Debian atualizada e validar o OpenSSH](https://github.com/judsonra/sftp/issues/6) | Task | Alta | [`feat/base-debian`](https://github.com/judsonra/sftp/tree/feat/base-debian) | [Cenário](docs/features/base-debian.feature) |
+| [#7 Adotar chave pública como autenticação padrão no Compose](https://github.com/judsonra/sftp/issues/7) | Feature | Alta | [`feat/autenticacao-chave`](https://github.com/judsonra/sftp/tree/feat/autenticacao-chave) | [Cenário](docs/features/autenticacao-chave.feature) |
+| [#8 Restringir sessões SSH ao serviço SFTP](https://github.com/judsonra/sftp/issues/8) | Feature | Alta | [`feat/restricoes-sshd`](https://github.com/judsonra/sftp/tree/feat/restricoes-sshd) | [Cenário](docs/features/restricoes-sshd.feature) |
+| [#9 Isolar clientes e controlar permissões de entrada e saída](https://github.com/judsonra/sftp/issues/9) | Feature | Alta | [`feat/isolamento-clientes`](https://github.com/judsonra/sftp/tree/feat/isolamento-clientes) | [Cenário](docs/features/isolamento-clientes.feature) |
+| [#10 Limitar o espaço usado pelos logs do container](https://github.com/judsonra/sftp/issues/10) | Feature | Media | [`feat/rotacao-logs`](https://github.com/judsonra/sftp/tree/feat/rotacao-logs) | [Cenário](docs/features/rotacao-logs.feature) |
+| [#11 Detectar indisponibilidade do servidor SSH](https://github.com/judsonra/sftp/issues/11) | Feature | Media | [`feat/healthcheck-sftp`](https://github.com/judsonra/sftp/tree/feat/healthcheck-sftp) | [Cenário](docs/features/healthcheck-sftp.feature) |
+| [#12 Configurar limites de CPU, memória e processos](https://github.com/judsonra/sftp/issues/12) | Feature | Media | [`feat/limites-recursos`](https://github.com/judsonra/sftp/tree/feat/limites-recursos) | [Cenário](docs/features/limites-recursos.feature) |
+| [#13 Automatizar a preparação inicial do ambiente](https://github.com/judsonra/sftp/issues/13) | Feature | Media | [`feat/preparar-ambiente`](https://github.com/judsonra/sftp/tree/feat/preparar-ambiente) | [Cenário](docs/features/preparar-ambiente.feature) |
+| [#14 Automatizar criação e remoção de usuários SFTP](https://github.com/judsonra/sftp/issues/14) | Feature | Media | [`feat/gerenciar-usuarios`](https://github.com/judsonra/sftp/tree/feat/gerenciar-usuarios) | [Cenário](docs/features/gerenciar-usuarios.feature) |
+| [#15 Permitir senha com hash para clientes autorizados](https://github.com/judsonra/sftp/issues/15) | Feature | Media | [`feat/senha-hash`](https://github.com/judsonra/sftp/tree/feat/senha-hash) | [Cenário](docs/features/senha-hash.feature) |
+| [#16 Validar backup e restauração do serviço](https://github.com/judsonra/sftp/issues/16) | Feature | Media | [`feat/backup-restauracao`](https://github.com/judsonra/sftp/tree/feat/backup-restauracao) | [Cenário](docs/features/backup-restauracao.feature) |
+| [#17 Testar autenticação, transferência e isolamento no Compose](https://github.com/judsonra/sftp/issues/17) | Task | Media | [`feat/testes-sftp`](https://github.com/judsonra/sftp/tree/feat/testes-sftp) | [Cenário](docs/features/testes-sftp.feature) |
+| [#18 Adaptar os workflows de build e publicação ao fork](https://github.com/judsonra/sftp/issues/18) | Task | Media | [`feat/workflows-fork`](https://github.com/judsonra/sftp/tree/feat/workflows-fork) | [Cenário](docs/features/workflows-fork.feature) |
+| [#19 Integrar o Vault de forma opcional](https://github.com/judsonra/sftp/issues/19) | Feature | Baixa | [`feat/integracao-vault`](https://github.com/judsonra/sftp/tree/feat/integracao-vault) | [Cenário](docs/features/integracao-vault.feature) |
+| [#20 Monitorar disponibilidade e uso de disco](https://github.com/judsonra/sftp/issues/20) | Feature | Baixa | [`feat/monitoramento-sftp`](https://github.com/judsonra/sftp/tree/feat/monitoramento-sftp) | [Cenário](docs/features/monitoramento-sftp.feature) |
+| [#21 Documentar o serviço e os critérios de aceite em português](https://github.com/judsonra/sftp/issues/21) | Task | Media | [`feat/documentacao-bdd`](https://github.com/judsonra/sftp/tree/feat/documentacao-bdd) | [Cenário](docs/features/documentacao-bdd.feature) |
