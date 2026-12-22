@@ -30,8 +30,16 @@ for account in /run/clients/*; do
     install -d -o root -g root -m 755 "$home"
     install -d -o "$uid" -g "$name" -m 750 "$home/entrada"
     install -d -o root -g "$name" -m 750 "$home/saida"
-    if [[ -f $account/password.hash ]]; then
-        hash=$(cat "$account/password.hash")
+    if [[ -f $account/vault || -f $account/password.hash ]]; then
+        if [[ -f $account/vault ]]; then
+            [[ $VAULT_ADDR == https://* && -s /run/vault/token ]] || { echo "Vault indisponível" >&2; exit 1; }
+            # KV v2. O token e o hash nunca fazem parte dos argumentos do processo.
+            hash=$(printf 'X-Vault-Token: %s\n' "$(< /run/vault/token)" |
+                curl -qfsS --max-time 10 --header @- "${VAULT_ADDR%/}/v1/secret/data/sftp/$name" |
+                jq -er '.data.data.password_hash | strings') || { echo "Falha na leitura do Vault" >&2; exit 1; }
+        else
+            hash=$(cat "$account/password.hash")
+        fi
         [[ $hash =~ ^\$(6|y)\$[a-zA-Z0-9./=$]+$ ]] || { echo "Hash inválido" >&2; exit 1; }
         printf '%s:%s\n' "$name" "$hash" | chpasswd -e
         unset hash
