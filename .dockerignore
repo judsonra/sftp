@@ -1,2 +1,8 @@
-.git
-tests
+**
+!Dockerfile
+!Dockerfile-alpine
+!files/
+files/*
+!files/sshd_config
+!files/create-sftp-user
+!files/entrypoint

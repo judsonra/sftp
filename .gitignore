@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+secrets/
+data/
+keys/
+state/
+backups/
+*.key
+*.pem
+*.hash
+*.tar.gpg
+/users.conf
