@@ -2,7 +2,7 @@
 set -Eeo pipefail
 
 # shellcheck disable=2154
-trap 's=$?; echo "$0: Error on line "$LINENO": $BASH_COMMAND"; exit $s' ERR
+trap 's=$?; echo "$0: error on line $LINENO" >&2; exit $s' ERR
 
 # Extended regular expression (ERE) for arguments
 reUser='[A-Za-z0-9._][A-Za-z0-9._-]{0,31}' # POSIX.1-2008
@@ -24,13 +24,14 @@ function validateArg() {
     if [[ "$val" =~ ^$re$ ]]; then
         return 0
     else
-        log "ERROR: Invalid $name \"$val\", do not match required regex pattern: $re"
+        log "ERROR: Invalid $name"
         return 1
     fi
 }
 
-log "Parsing user data: \"$1\""
-IFS=':' read -ra args <<< "$1"
+if (( $# )); then record=$1; else IFS= read -r record; fi
+IFS=':' read -ra args <<< "$record"
+unset record
 
 skipIndex=0
 chpasswdOptions=""
