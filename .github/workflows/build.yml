@@ -1,51 +1,40 @@
-name: build
-
+name: SFTP
 on:
-  schedule:
-    - cron: "0 12 * * *"
-  push:
-    paths-ignore:
-      - "*.md"
-      - "*.txt"
-      - "*.png"
   pull_request:
+  push:
+    branches: [master]
   workflow_dispatch:
-
+    inputs:
+      destination:
+        description: Digite ghcr.io/judsonra/sftp para publicar
+        required: true
+        type: string
+permissions:
+  contents: read
 jobs:
-  verify:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y sshpass gnupg
+      - run: tests/compose.sh
+  publish:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.repository == 'judsonra/sftp' && inputs.destination == 'ghcr.io/judsonra/sftp'
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # for proper signature verification
-
-      - name: Verify signature
-        if: github.repository == 'atmoz/sftp'
-        uses: atmoz/git-verify-ref@master
-        with:
-          import-github-users: atmoz
-
-      - name: Run ShellCheck
-        uses: ludeeus/action-shellcheck@master
-        with:
-          ignore_paths: tests/shunit2
-
-  alpine:
-    needs: verify
-    uses: ./.github/workflows/build-image.yml
-    with:
-      containerfile: Dockerfile-alpine
-      image: "$GITHUB_REPOSITORY"
-      tag: alpine
-      update-check: "apk update >/dev/null && apk list --upgradable"
-    secrets: inherit
-
-  debian:
-    needs: verify
-    uses: ./.github/workflows/build-image.yml
-    with:
-      containerfile: Dockerfile
-      image: "$GITHUB_REPOSITORY"
-      tag: debian
-      update-check: "apt-get update >/dev/null && apt-get upgrade -s | grep '^Inst' || true"
-    secrets: inherit
+          persist-credentials: false
+      - env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -t "ghcr.io/judsonra/sftp:$GITHUB_SHA" .
+          docker push "ghcr.io/judsonra/sftp:$GITHUB_SHA"
