@@ -21,3 +21,4 @@ done
 mkdir -p "$root/data"
 mkdir -p "$root/clients"
 mkdir -p "$root/revoked"
+mkdir -p "$root/vault"

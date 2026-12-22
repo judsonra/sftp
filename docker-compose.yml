@@ -22,6 +22,14 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: ${SFTP_STATE:-./state}/vault
+        target: /run/vault
+        read_only: true
+        bind:
+          create_host_path: false
+    environment:
+      VAULT_ADDR: "${VAULT_ADDR:-}"
     entrypoint: ["/usr/local/bin/managed-sftp"]
     logging:
       driver: json-file

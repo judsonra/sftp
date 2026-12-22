@@ -6,7 +6,7 @@ FROM debian:trixie-slim
 # - Remove generic host keys, entrypoint generates unique keys
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && \
-    DEBIAN_FRONTEND="noninteractive" apt-get -y install --no-install-recommends openssh-server openssh-client && \
+    DEBIAN_FRONTEND="noninteractive" apt-get -y install --no-install-recommends openssh-server openssh-client ca-certificates curl jq && \
     rm -rf /var/lib/apt/lists/* && \
     mkdir -p /var/run/sshd && \
     rm -f /etc/ssh/ssh_host_*key*
