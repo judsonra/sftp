@@ -9,6 +9,7 @@ shopt -s nullglob
 chown 0:0 /srv/clients
 chmod 755 /srv/clients
 allowed=()
+exceptions=()
 for account in /run/clients/*; do
     name=${account##*/}
     [[ $name =~ ^[a-z][a-z0-9_-]{0,30}$ ]] || exit 1
@@ -29,6 +30,13 @@ for account in /run/clients/*; do
     install -d -o root -g root -m 755 "$home"
     install -d -o "$uid" -g "$name" -m 750 "$home/entrada"
     install -d -o root -g "$name" -m 750 "$home/saida"
+    if [[ -f $account/password.hash ]]; then
+        hash=$(cat "$account/password.hash")
+        [[ $hash =~ ^\$(6|y)\$[a-zA-Z0-9./=$]+$ ]] || { echo "Hash inválido" >&2; exit 1; }
+        printf '%s:%s\n' "$name" "$hash" | chpasswd -e
+        unset hash
+        exceptions+=("$name")
+    fi
     allowed+=("$name")
 done
 if (( ${#allowed[@]} )); then
@@ -36,5 +44,8 @@ if (( ${#allowed[@]} )); then
 else
     echo 'DenyUsers *' >> "$conf"
 fi
+for name in "${exceptions[@]}"; do
+    printf 'Match User %s\n    PasswordAuthentication yes\n' "$name" >> "$conf"
+done
 /usr/sbin/sshd -t -f "$conf"
 exec /usr/sbin/sshd -D -e -f "$conf"
