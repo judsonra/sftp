@@ -23,3 +23,8 @@ services:
         bind:
           create_host_path: false
     entrypoint: ["/usr/local/bin/managed-sftp"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
